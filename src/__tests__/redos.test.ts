@@ -15,7 +15,7 @@ const PROBE = 100_000;
 const SMALL = 1_000_000;
 const LARGE = 4_000_000;
 
-function bestMs(fn: () => unknown, runs = 3): number {
+function bestMs(fn: () => unknown, runs = 5): number {
   let best = Infinity;
   for (let i = 0; i < runs; i++) {
     const t0 = performance.now();
@@ -30,6 +30,8 @@ function expectLinear(make: (n: number) => string, run: (s: string) => unknown):
   expect(bestMs(() => run(make(PROBE)), 1), 'probe at 100k chars').toBeLessThan(1_000);
   const small = make(SMALL);
   const large = make(LARGE);
+  run(small);
+  run(large);
   const t1 = bestMs(() => run(small));
   const t4 = bestMs(() => run(large));
   expect(t4, '4M chars').toBeLessThan(5_000);

@@ -115,8 +115,9 @@ function applySpans(text: string, spans: readonly (readonly [number, number])[])
 export function redactText(text: string, knownSecrets: readonly (string | undefined)[] = []): string {
   let out = text;
   for (const secret of knownSecrets) {
-    if (secret) out = out.split(secret).join(REDACTED);
+    if (secret && out.includes(secret)) out = out.split(secret).join(REDACTED);
   }
-  out = out.replace(BEARER, REDACTED).replace(CREDENTIAL_LABEL, REDACTED);
+  out = out.replace(BEARER, REDACTED);
+  if (/code|key/i.test(out)) out = out.replace(CREDENTIAL_LABEL, REDACTED);
   return applySpans(out, jwtSpans(out));
 }
