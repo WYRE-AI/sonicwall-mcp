@@ -1,0 +1,61 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.WYRE-AI/sonicwall-mcp",
+  "title": "SonicWall NSM",
+  "description": "Read-only MCP server for SonicWall Network Security Manager and managed firewalls.",
+  "repository": {
+    "url": "https://github.com/WYRE-AI/sonicwall-mcp",
+    "source": "github"
+  },
+  "version": "0.0.0",
+  "websiteUrl": "https://github.com/WYRE-AI/sonicwall-mcp",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/wyre-ai/sonicwall-mcp:0.0.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "SONICWALL_MSW_API_KEY",
+          "description": "MySonicWall API key.",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "SONICWALL_NSM_HOST",
+          "description": "Allowed NSM origin. Defaults to US West.",
+          "format": "string"
+        },
+        {
+          "name": "SONICWALL_TENANT",
+          "description": "Default tenant name substring or exact productGroupID.",
+          "format": "string"
+        },
+        {
+          "name": "MCP_TRANSPORT",
+          "description": "Transport mode. Registry installs use stdio.",
+          "isRequired": true,
+          "default": "stdio",
+          "format": "string"
+        },
+        {
+          "name": "AUTH_MODE",
+          "description": "Registry installs use env credentials. HTTP gateway mode uses request headers.",
+          "isRequired": true,
+          "default": "env",
+          "format": "string"
+        },
+        {
+          "name": "LOG_LEVEL",
+          "description": "Log verbosity: debug, info, warn, error",
+          "isRequired": false,
+          "default": "info",
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

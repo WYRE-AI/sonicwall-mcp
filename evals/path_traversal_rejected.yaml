@@ -1,0 +1,12 @@
+name: a path-traversal serial is rejected before any upstream call
+server:
+  command: node
+  args: [dist/index.js]
+assert:
+  tool: sonicwall_nsm_get_device
+  args:
+    serial_number: "../token"
+  expect:
+    is_error: true
+    contains: ["serial_number"]
+timeout: 30s
