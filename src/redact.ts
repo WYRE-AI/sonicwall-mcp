@@ -67,8 +67,8 @@ function findEyJ(text: string, from: number, to: number): number {
  * regex this replaces (eyJ, 8+ chars, dot, 8+ chars, dot, then any chars,
  * behind a word boundary) was quadratic on input such as "-eyJ" repeated.
  */
-function jwtSpans(text: string): [number, number][] {
-  const spans: [number, number][] = [];
+function jwtSpans(text: string): number[] {
+  const spans: number[] = [];
   const n = text.length;
   let i = 0;
   while (i < n) {
@@ -89,9 +89,12 @@ function jwtSpans(text: string): [number, number][] {
       // The segment [segStart, i) just ended.
       if (aStart >= 0) {
         const at = findEyJ(text, aStart, aEnd);
-        if (at >= 0 && aEnd - at >= 11 && bEnd - bStart >= 8) spans.push([at, i]);
+        if (at >= 0 && aEnd - at >= 11 && bEnd - bStart >= 8) spans.push(at, i);
       }
-      [aStart, aEnd, bStart, bEnd] = [bStart, bEnd, segStart, i];
+      aStart = bStart;
+      aEnd = bEnd;
+      bStart = segStart;
+      bEnd = i;
       if (c !== DOT) break;
       segStart = i + 1;
     }
@@ -99,11 +102,13 @@ function jwtSpans(text: string): [number, number][] {
   return spans;
 }
 
-/** Replaces each span with REDACTED. Spans start in increasing order and may overlap. */
-function applySpans(text: string, spans: readonly (readonly [number, number])[]): string {
+/** Replaces spans stored as consecutive start/end pairs. Starts increase and spans may overlap. */
+function applySpans(text: string, spans: readonly number[]): string {
   const parts: string[] = [];
   let copied = 0;
-  for (const [start, end] of spans) {
+  for (let i = 0; i < spans.length; i += 2) {
+    const start = spans[i];
+    const end = spans[i + 1];
     if (start >= copied) parts.push(text.slice(copied, start), REDACTED);
     copied = Math.max(copied, end);
   }
