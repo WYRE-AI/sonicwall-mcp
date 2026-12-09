@@ -4,7 +4,8 @@
  * bearer tokens and JWTs are removed by shape; values under credential-named
  * JSON keys (case-insensitive, separators ignored; includes pwd, auth/IKE/MD5
  * keys, key data, hashes, bind passwords, certificates, cookies, sessions and
- * an exact `key`) are removed by name.
+ * an exact `key`) are removed by name. Any string holding a PEM private key
+ * block is replaced whole.
  *
  * Order matters: redact first, then escape or truncate, so a secret that
  * contains & < > or straddles a cut can never survive in part.
@@ -12,25 +13,53 @@
 
 export const REDACTED = '[REDACTED]';
 
-const SECRET_FIELD = /pass|pwd|secret|psk|preshared|sharedkey|privatekey|token|authcode|authkey|encryptionkey|enckey|ikekey|keydata|md5|hash|bindpw|cert|cookie|session(?!s)|recovery|apikey|accesscode|authorization|community|credential|otp|radius|mfa/i;
+const SECRET_FIELD = /(?<!by)pass|pwd|secret|psk|preshared|sharedkey|privatekey|privkey|sslkey|seckey|keyfile|pem|x509|token|authcode|authkey|encryptionkey|enckey|ikekey|keydata|md5|hash(?:es)?$|bindpw|cert|cookie|session(?!s)|recovery|apikey|accesscode|authorization|community|credential|otp|radius|mfa/i;
+
+/**
+ * Exact (normalized) names of harmless certificate and session metadata that
+ * the broad `cert` and `session` matches would otherwise drop. Anchored at both
+ * ends, so a name that adds anything else (certificateExpiryKey, sessionTimeoutToken)
+ * is still treated as secret.
+ */
+const SAFE_METADATA = /^(?:ssl|server|client|ca)?(?:cert|certificate|session)(?:expiry|expiration|expires|expiresat|expirydate|timeout|idletimeout|lifetime|duration|count|status|enabled|type|algorithm|validfrom|validto|notbefore|notafter|issuer|subject)$/i;
+
+/** A PEM private key block anywhere in a string, e.g. -----BEGIN RSA PRIVATE KEY-----. */
+const PEM_PRIVATE_KEY = /-----BEGIN [A-Z0-9 ]{0,64}PRIVATE KEY-----/;
 
 /**
  * True when a key names a secret. Case-insensitive; separators such as _ and - are ignored.
  * `session` matches session, sessionId, sessionKey and the like, but not a plural
  * collection name such as ssl_vpn_sessions, so session listings keep their rows.
+ * `hash` matches only as the whole name or a suffix (hash, passwordHash, ntHashes),
+ * so hashAlgorithm survives. `pass` does not match the `pass` inside `bypass`
+ * (bypassPassword still matches through its own `pass`).
  */
 export function isSecretField(key: string): boolean {
   const normalized = key.replace(/[^A-Za-z0-9]/g, '');
-  return normalized.toLowerCase() === 'key' || SECRET_FIELD.test(normalized);
+  if (normalized.toLowerCase() === 'key') return true;
+  if (SAFE_METADATA.test(normalized)) return false;
+  return SECRET_FIELD.test(normalized);
 }
 
-export function projectFields(value: unknown, depth = 0): unknown {
+/** True when a string carries a PEM private key block. */
+export function containsPrivateKey(value: string): boolean {
+  return value.includes('PRIVATE KEY') && PEM_PRIVATE_KEY.test(value);
+}
+
+/**
+ * Per-tool exemption: return true to keep a field that isSecretField would drop.
+ * Tools use it for narrow, shape-checked cases only.
+ */
+export type KeepField = (key: string, value: unknown) => boolean;
+
+export function projectFields(value: unknown, keep?: KeepField, depth = 0): unknown {
   if (depth > 64) return REDACTED;
-  if (Array.isArray(value)) return value.map((item) => projectFields(item, depth + 1));
+  if (typeof value === 'string') return containsPrivateKey(value) ? REDACTED : value;
+  if (Array.isArray(value)) return value.map((item) => projectFields(item, keep, depth + 1));
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value)
-      .filter(([key]) => !isSecretField(key))
-      .map(([key, item]) => [key, projectFields(item, depth + 1)]));
+      .filter(([key, item]) => !isSecretField(key) || (keep?.(key, item) ?? false))
+      .map(([key, item]) => [key, projectFields(item, keep, depth + 1)]));
   }
   return value;
 }
@@ -129,6 +158,7 @@ function applySpans(text: string, spans: readonly number[]): string {
 
 /** Pattern-based redaction plus exact removal of any secrets known for this request. */
 export function redactText(text: string, knownSecrets: readonly (string | undefined)[] = []): string {
+  if (containsPrivateKey(text)) return REDACTED;
   let out = text;
   for (const secret of knownSecrets) {
     if (secret && out.includes(secret)) out = out.split(secret).join(REDACTED);

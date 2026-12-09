@@ -120,6 +120,26 @@ it('returns changed config paths and drops old and new values', async () => {
     .toEqual({ changedKeys: ['/system/password', '/network/dns'] });
 });
 
+it('keeps the config hash from history so it chains into get_config_diff', async () => {
+  const hash = '3f2a9c1be47d5e8f0a6b2c4d9e1f7a3b5c8d0e2f';
+  fetchMock.mockImplementationOnce(async () => Response.json({ content: { arrTenants: tenants } }))
+    .mockResolvedValueOnce(Response.json({ content: { accessCode: 'fixture-code' } }))
+    .mockResolvedValueOnce(Response.json({ status: { info: [{ message: 'fixture-bearer' }] } }))
+    .mockResolvedValueOnce(Response.json([
+      { hash, commitID: 'c-1', name: 'v1', time: 1, type: 'SYNCED', config: 'raw-config-hidden' },
+      { hash: 'not a hex digest!', commitID: 'c-2', name: 'v2' },
+    ]));
+  const history = await output('list_config_history', { sn: 'ABC123' });
+  expect(history).toEqual([
+    { hash, commitID: 'c-1', name: 'v1', time: 1, type: 'SYNCED' },
+    { commitID: 'c-2', name: 'v2' },
+  ]);
+  await output('get_config_diff', { sn1: 'ABC123', h1: history[0].hash, sn2: 'ABC123', h2: history[0].hash });
+  const [url] = fetchMock.mock.calls.at(-1)!;
+  expect(new URL(url).searchParams.get('h1')).toBe(hash);
+  expect(new URL(url).searchParams.get('h2')).toBe(hash);
+});
+
 it('maps tool arguments to Swagger query parameters', () => {
   const [threat] = build('get_threat_report', { serial_number: 'ABC123', end_ts: 100_000 });
   expect(Object.fromEntries(threat.query!)).toEqual({

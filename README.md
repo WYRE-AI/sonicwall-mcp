@@ -99,7 +99,7 @@ System events map `sort=time` to the NSM `timestamp` column. Attack analytics ma
 
 ## Security
 
-The tool client refuses methods other than GET before network I/O. Use a ReadOnly NSM service role to enforce read-only permissions upstream. The server recursively strips secret-named fields from tool output, redacts known API keys and auth tokens, and wraps upstream content in an untrusted-data envelope. Configuration diffs return key paths from structured diffs. Unsupported diff formats return an error. Requests and responses are bounded, and upstream requests have a timeout and honor caller cancellation.
+The tool client refuses methods other than GET before network I/O. Use a ReadOnly NSM service role to enforce read-only permissions upstream. The server recursively strips secret-named fields from tool output, replaces any value containing a PEM private key, redacts known API keys and auth tokens, and wraps upstream content in an untrusted-data envelope. Configuration diffs return key paths from structured diffs. Unsupported diff formats return an error. Requests and responses are bounded, and upstream requests have a timeout and honor caller cancellation.
 
 HTTP requires a valid `CONDUIT_S2S_SECRET` and a signed `X-Gateway-S2S` header. Startup rejects weak or placeholder secrets. `GET /health` is unauthenticated and performs no upstream calls. Set `MCP_ALLOWED_HOSTS` to restrict accepted `Host` values on `/mcp`.
 

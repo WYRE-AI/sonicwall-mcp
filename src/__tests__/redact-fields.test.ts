@@ -1,15 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { isSecretField, projectFields } from '../redact.js';
+import { isSecretField, projectFields, REDACTED, redactText } from '../redact.js';
 
 const SECRET_NAMES = [
   'authKey', 'auth_key', 'AUTH_KEY', 'encryptionKey', 'encKey', 'enc_key', 'ikeKey', 'ike_key',
   'keyData', 'key_data', 'md5Key', 'md5', 'pwd', 'adminPwd', 'hash', 'passwordHash', 'bindPw',
   'bind_pw', 'cert', 'certificate', 'cookie', 'session', 'sessionId', 'key', 'KEY', '_key_',
+  'privKey', 'priv_key', 'sslKey', 'ssl_key', 'secKey', 'sec_key', 'keyFile', 'key_file', 'pem', 'certPem',
+  'x509', 'x509Cert', 'ntHashes', 'bypassPassword', 'certificateExpiryKey', 'sessionTimeoutToken',
   // existing matches still apply
   'password', 'sharedSecret', 'psk', 'pre_shared_key', 'privateKey', 'token', 'apiKey', 'community',
 ];
 
-const SAFE_NAMES = ['name', 'zone', 'comment', 'interface', 'enabled', 'uuid', 'description', 'sessions', 'ssl_vpn_sessions'];
+const SAFE_NAMES = ['name', 'zone', 'comment', 'interface', 'enabled', 'uuid', 'description', 'sessions', 'ssl_vpn_sessions',
+  // harmless metadata next to the broad cert/session/hash/pass matches
+  'hashAlgorithm', 'hash_algorithm', 'certificateExpiry', 'certExpiry', 'sessionTimeout', 'session_timeout', 'bypass', 'bypassMode'];
+
+const PEM = '-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu\n-----END RSA PRIVATE KEY-----';
+const PEM_VARIANTS = [
+  PEM,
+  '-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----',
+  '-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIE\n-----END ENCRYPTED PRIVATE KEY-----',
+  `prefix text ${'-----BEGIN EC PRIVATE KEY-----'} trailing`,
+];
 
 describe('secret field projection', () => {
   it.each(SECRET_NAMES)('flags %s as secret', (key) => {
@@ -36,5 +48,25 @@ describe('secret field projection', () => {
       nested: { ...safe, deeper: { ...safe } },
       list: [{ ...safe }, [{ ...safe }]],
     });
+  });
+
+  it.each(PEM_VARIANTS)('replaces a string value holding a PEM private key: %#', (pem) => {
+    const output = projectFields({ name: 'vpn', blob: pem, nested: { note: pem }, list: [pem, { text: pem }] });
+    expect(output).toEqual({ name: 'vpn', blob: REDACTED, nested: { note: REDACTED }, list: [REDACTED, { text: REDACTED }] });
+    expect(redactText(`log line ${pem}`)).toBe(REDACTED);
+  });
+
+  it('keeps public certificates and ordinary strings', () => {
+    const publicCert = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----';
+    expect(projectFields({ comment: publicCert, name: 'PRIVATE KEY rotation' }))
+      .toEqual({ comment: publicCert, name: 'PRIVATE KEY rotation' });
+  });
+
+  it('applies a per-tool keep exemption only where the tool allows it', () => {
+    const keep = (key: string, value: unknown) => key === 'hash' && typeof value === 'string' && /^[0-9a-f]{7,64}$/i.test(value);
+    expect(projectFields([{ hash: 'abc1234', name: 'v1' }, { hash: 'p@ss', name: 'v2' }], keep))
+      .toEqual([{ hash: 'abc1234', name: 'v1' }, { name: 'v2' }]);
+    expect(projectFields({ hash: 'abc1234', password: 'abc1234' }, keep)).toEqual({ hash: 'abc1234' });
+    expect(projectFields({ hash: 'abc1234' })).toEqual({});
   });
 });

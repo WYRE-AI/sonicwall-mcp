@@ -53,7 +53,7 @@ export async function dispatchToolCall(
         for (const request of requests) results.push(await sonicwallRequest(creds, request, tenant));
         data = tool.combine ? tool.combine(results) : results[0];
       }
-      const projected = projectFields(tool.project ? tool.project(data, requests) : data);
+      const projected = projectFields(tool.project ? tool.project(data, requests) : data, tool.keep);
       const text = JSON.stringify(redactValue(projected, [creds.apiKey, ...scopedTokens()]), null, 2);
       return { content: [{ type: 'text' as const, text: wrapUntrusted(text) }] };
     };

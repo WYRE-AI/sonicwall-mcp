@@ -1,6 +1,7 @@
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { record, records, SERIAL, SonicWallApiError, type SonicWallRequest } from '../client.js';
 import type { ToolTier } from '../config.js';
+import type { KeepField } from '../redact.js';
 import { bool, integer, parseArg, serial, str, type Arg } from './args.js';
 
 type Inputs = Record<string, string | undefined>;
@@ -16,6 +17,8 @@ export interface ToolDef {
   build: (args: Record<string, unknown>) => { tenant?: string; requests: SonicWallRequest[] };
   tenantAction?: 'list' | 'get';
   project?: Projection;
+  /** Narrow exemption from secret-field projection; see redact.ts KeepField. */
+  keep?: KeepField;
   combine?: (data: unknown[]) => unknown;
 }
 
@@ -25,6 +28,7 @@ interface Options {
   serial?: 'path' | 'header' | 'optional-header' | 'query' | 'alternate';
   tenantAction?: ToolDef['tenantAction'];
   project?: Projection;
+  keep?: KeepField;
   combine?: ToolDef['combine'];
   window?: 'default' | 'required';
   query?: (query: URLSearchParams, inputs: Inputs) => void;
@@ -57,6 +61,7 @@ function get(name: string, title: string, description: string, path: string | st
     inputSchema: { type: 'object', properties, required, additionalProperties: false },
     tenantAction: options.tenantAction,
     project: options.project,
+    keep: options.keep,
     combine: options.combine,
     build(args) {
       const values = Object.fromEntries(Object.entries(specs).map(([key, spec]) => [key, parseArg(key, spec, args[key])]));
@@ -332,6 +337,9 @@ export const TOOLS: readonly ToolDef[] = [
   get('list_config_history', 'Configuration history', 'List configuration version metadata. timeLimit is in minutes.', '/configaudit/listconfigs', {
     ...admin, args: { sn: serial, timeLimit: integer(1, Number.MAX_SAFE_INTEGER), ...paging },
     project: (data) => records(data).map((item) => pick(item, ['comment', 'commitID', 'hash', 'name', 'role', 'time', 'type', 'user'])),
+    // NSM's /configaudit/diff takes this config hash as h1/h2, so it is the chaining id.
+    // Kept only when it looks like a hex digest; anything else is still dropped.
+    keep: (key, value) => key === 'hash' && typeof value === 'string' && /^[0-9a-f]{7,64}$/i.test(value),
   }),
   get('get_config_diff', 'Configuration diff', 'Show changed configuration key paths.', '/configaudit/diff', {
     ...admin, project: configDiff, args: { sn1: { ...serial, required: true }, h1: str(256, true),
