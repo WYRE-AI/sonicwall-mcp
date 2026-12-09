@@ -1,0 +1,6 @@
+# Fake PEM test fixtures committed in 5c8d8c1 (SEC I1). History is never rewritten,
+# so these exact findings are ignored by fingerprint; later commits build the
+# fixture from parts and carry no literal PEM header.
+5c8d8c1ef3bcadefe9182103765cec6bde2505f7:src/redact.ts:private-key:26
+5c8d8c1ef3bcadefe9182103765cec6bde2505f7:src/__tests__/redact-fields.test.ts:private-key:18
+5c8d8c1ef3bcadefe9182103765cec6bde2505f7:src/__tests__/redact-fields.test.ts:private-key:21

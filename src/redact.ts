@@ -23,7 +23,7 @@ const SECRET_FIELD = /(?<!by)pass|pwd|secret|psk|preshared|sharedkey|privatekey|
  */
 const SAFE_METADATA = /^(?:ssl|server|client|ca)?(?:cert|certificate|session)(?:expiry|expiration|expires|expiresat|expirydate|timeout|idletimeout|lifetime|duration|count|status|enabled|type|algorithm|validfrom|validto|notbefore|notafter|issuer|subject)$/i;
 
-/** A PEM private key block anywhere in a string, e.g. -----BEGIN RSA PRIVATE KEY-----. */
+/** A PEM private key header anywhere in a string: five dashes, BEGIN, an optional type such as RSA or EC, PRIVATE KEY, five dashes. */
 const PEM_PRIVATE_KEY = /-----BEGIN [A-Z0-9 ]{0,64}PRIVATE KEY-----/;
 
 /**

@@ -15,12 +15,15 @@ const SAFE_NAMES = ['name', 'zone', 'comment', 'interface', 'enabled', 'uuid', '
   // harmless metadata next to the broad cert/session/hash/pass matches
   'hashAlgorithm', 'hash_algorithm', 'certificateExpiry', 'certExpiry', 'sessionTimeout', 'session_timeout', 'bypass', 'bypassMode'];
 
-const PEM = '-----BEGIN RSA PRIVATE KEY-----\nMIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu\n-----END RSA PRIVATE KEY-----';
+// Built from parts so the source never holds a literal PEM header (gitleaks private-key rule).
+const DASHES = '-'.repeat(5);
+const pemBlock = (type: string) =>
+  `${DASHES}BEGIN ${type}PRIVATE KEY${DASHES}\nnot-a-real-key-fixture\n${DASHES}END ${type}PRIVATE KEY${DASHES}`;
 const PEM_VARIANTS = [
-  PEM,
-  '-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----',
-  '-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIIE\n-----END ENCRYPTED PRIVATE KEY-----',
-  `prefix text ${'-----BEGIN EC PRIVATE KEY-----'} trailing`,
+  pemBlock('RSA '),
+  pemBlock(''),
+  pemBlock('ENCRYPTED '),
+  `prefix text ${DASHES}BEGIN EC PRIVATE KEY${DASHES} trailing`,
 ];
 
 describe('secret field projection', () => {
