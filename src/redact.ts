@@ -2,8 +2,9 @@
  * Output hygiene for anything returned to the model or written to logs.
  * The API key, secret and access token in use are removed by exact match;
  * bearer tokens and JWTs are removed by shape; values under credential-named
- * JSON keys (including separator variants) are
- * removed by name.
+ * JSON keys (case-insensitive, separators ignored; includes pwd, auth/IKE/MD5
+ * keys, key data, hashes, bind passwords, certificates, cookies, sessions and
+ * an exact `key`) are removed by name.
  *
  * Order matters: redact first, then escape or truncate, so a secret that
  * contains & < > or straddles a cut can never survive in part.
@@ -11,14 +12,24 @@
 
 export const REDACTED = '[REDACTED]';
 
-const SECRET_FIELD = /pass|secret|psk|preshared|sharedkey|privatekey|token|authcode|recovery|apikey|accesscode|authorization|community|credential|otp|radius|mfa/i;
+const SECRET_FIELD = /pass|pwd|secret|psk|preshared|sharedkey|privatekey|token|authcode|authkey|encryptionkey|enckey|ikekey|keydata|md5|hash|bindpw|cert|cookie|session(?!s)|recovery|apikey|accesscode|authorization|community|credential|otp|radius|mfa/i;
+
+/**
+ * True when a key names a secret. Case-insensitive; separators such as _ and - are ignored.
+ * `session` matches session, sessionId, sessionKey and the like, but not a plural
+ * collection name such as ssl_vpn_sessions, so session listings keep their rows.
+ */
+export function isSecretField(key: string): boolean {
+  const normalized = key.replace(/[^A-Za-z0-9]/g, '');
+  return normalized.toLowerCase() === 'key' || SECRET_FIELD.test(normalized);
+}
 
 export function projectFields(value: unknown, depth = 0): unknown {
   if (depth > 64) return REDACTED;
   if (Array.isArray(value)) return value.map((item) => projectFields(item, depth + 1));
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value)
-      .filter(([key]) => !SECRET_FIELD.test(key.replace(/[^A-Za-z0-9]/g, '')))
+      .filter(([key]) => !isSecretField(key))
       .map(([key, item]) => [key, projectFields(item, depth + 1)]));
   }
   return value;
