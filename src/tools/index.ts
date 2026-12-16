@@ -2,7 +2,7 @@ import type { Tool, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { getCredentials, getTenant, listTenants, SonicWallError, sonicwallRequest } from '../client.js';
 import { configuredTiers, type ToolTier } from '../config.js';
 import { projectFields, redactText, redactValue } from '../redact.js';
-import { callerSignal, runInRequestScope, scopedCredentials, scopedTokens } from '../scope.js';
+import { callerSignal, hasRequestScope, runInRequestScope, scopedTokens } from '../scope.js';
 import { wrapUntrusted } from '../untrusted.js';
 import { logger } from '../utils/logger.js';
 import { TOOLS, type ToolDef } from './definitions.js';
@@ -57,7 +57,7 @@ export async function dispatchToolCall(
       const text = JSON.stringify(redactValue(projected, [creds.apiKey, ...scopedTokens()]), null, 2);
       return { content: [{ type: 'text' as const, text: wrapUntrusted(text) }] };
     };
-    return await (scopedCredentials() ? execute() : runInRequestScope({ creds, signal: callerSignal() }, execute));
+    return await (hasRequestScope() ? execute() : runInRequestScope({ creds, signal: callerSignal() }, execute));
   } catch (error) {
     if (error instanceof SonicWallError) return errorResult(error.message);
     logger.error('Unexpected error in tool call', { name: (error as Error)?.name });

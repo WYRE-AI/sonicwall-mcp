@@ -171,7 +171,7 @@ function managementExposure([global, interfaces]: unknown[]) {
       'multiple_admin', 'out_of_band_management']),
     interfaces: records(record(interfaces).interfaces).map((entry) => {
       const ipv4 = record(entry.ipv4);
-      const management = pick(ipv4.management, ['https', 'ssh', 'ping', 'snmp']);
+      const management = pick(ipv4.management, ['https', 'http', 'ssh', 'ping', 'snmp']);
       return { ...pick(ipv4, ['name']), ...pick(ipv4.ip_assignment, ['zone']),
         management: Object.fromEntries(Object.entries(management).filter(([, value]) => typeof value === 'boolean')) };
     }),

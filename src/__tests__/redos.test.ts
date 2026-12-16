@@ -83,12 +83,17 @@ describe('JWT redaction', () => {
     }
   });
 
+  it('redacts a JWT with empty claims and preserves surrounding text', () => {
+    const token = 'eyJhbGciOiJIUzI1NiJ9.e30.c2lnbmF0dXJlLW9mLXRoZS1zZWNvbmQ';
+    expect(redactText(`before ${token} after`)).toBe(`before ${REDACTED} after`);
+  });
+
   it('leaves ordinary text alone', () => {
     for (const text of [
       'version 1.2.3 released',
       'a.b.c and eyJ alone',
       'eyJshort.abcdefgh.abcdefgh',
-      'eyJabcdefgh.short.abcdefgh',
+      'eyJabcdefgh.ab.abcdefgh',
       'eyJabcdefgh.abcdefgh',
       'host.example.com/path?x=1',
       '-eyJ'.repeat(1000),

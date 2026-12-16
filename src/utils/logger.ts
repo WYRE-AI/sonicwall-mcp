@@ -10,8 +10,13 @@ function getConfiguredLevel(): LogLevel {
 }
 
 /** Redact known secrets regardless of their shape. */
-function knownSecrets(): Array<string | undefined> {
-  return [process.env.SONICWALL_MSW_API_KEY?.trim(), scopedCredentials()?.apiKey, ...scopedTokens()];
+function knownSecrets(): string[] {
+  const secrets = [process.env.SONICWALL_MSW_API_KEY?.trim(), scopedCredentials()?.apiKey, ...scopedTokens()];
+  return secrets.flatMap((secret) => {
+    if (!secret) return [];
+    const escaped = JSON.stringify(secret).slice(1, -1);
+    return escaped === secret ? [secret] : [escaped, secret];
+  });
 }
 
 /** Logs to stderr (stdout is the stdio transport). Every line is redacted, including the message itself. */

@@ -34,6 +34,10 @@ export function runWithCredentials<T>(creds: SonicWallCredentials, fn: () => T):
   return runInRequestScope({ creds }, fn);
 }
 
+export function hasRequestScope(): boolean {
+  return store.getStore() !== undefined;
+}
+
 export function scopedCredentials(): SonicWallCredentials | undefined {
   return store.getStore()?.creds;
 }
@@ -43,7 +47,7 @@ export function callerSignal(): AbortSignal | undefined {
   return store.getStore()?.signal;
 }
 
-/** No-op outside a request scope; stdio relies on the token-shape patterns. */
+/** Stdio dispatch creates its own scope for exact token redaction. */
 export function rememberToken(token: string): void {
   store.getStore()?.tokens.add(token);
 }
@@ -55,7 +59,7 @@ export function scopedTokens(): string[] {
 /**
  * Runs `fn` once this request has fewer than MAX_CONCURRENT_UPSTREAM upstream
  * calls in flight. Waiting ends with the signal's reason if the caller goes
- * away. Outside a request scope (stdio) there is no limit.
+ * away. Outside a request scope there is no limit.
  */
 export async function withUpstreamSlot<T>(fn: () => Promise<T>): Promise<T> {
   const scope = store.getStore();

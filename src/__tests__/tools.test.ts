@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { clearTokenCache, runWithCredentials } from '../client.js';
+import { MAX_CONCURRENT_UPSTREAM, runInRequestScope } from '../scope.js';
 import { dispatchToolCall, TOOLS } from '../tools/index.js';
 import { unwrapToolText } from './unwrap.js';
 
@@ -49,6 +50,55 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it('shares the upstream limit across env dispatches in a signal-only request scope', async () => {
+  vi.stubEnv('AUTH_MODE', 'env');
+  vi.stubEnv('CONDUIT_S2S_SECRET', undefined);
+  vi.stubEnv('SONICWALL_MSW_API_KEY', creds.apiKey);
+  vi.stubEnv('SONICWALL_NSM_HOST', undefined);
+  vi.stubEnv('SONICWALL_TENANT', undefined);
+  const releases: Array<() => void> = [];
+  let peak = 0;
+  const blocked = vi.fn(async () => {
+    await new Promise<void>((resolve) => {
+      releases.push(resolve);
+      peak = Math.max(peak, releases.length);
+    });
+    return Response.json(inventory);
+  });
+  const dispatch = () => dispatchToolCall('sonicwall_nsm_list_devices', {});
+  try {
+    // Warm discovery and authentication so only device requests block.
+    expect((await dispatch()).isError).toBeUndefined();
+    vi.stubGlobal('fetch', blocked);
+    const calls = runInRequestScope({ signal: new AbortController().signal }, () =>
+      Array.from({ length: 5 }, dispatch));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(blocked).toHaveBeenCalledTimes(MAX_CONCURRENT_UPSTREAM);
+    releases.shift()!();
+    await Promise.race(calls);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(blocked).toHaveBeenCalledTimes(5);
+    expect(peak).toBeLessThanOrEqual(MAX_CONCURRENT_UPSTREAM);
+    releases.splice(0).forEach((release) => release());
+    for (const result of await Promise.all(calls)) expect(result.isError).toBeUndefined();
+  } finally {
+    releases.forEach((release) => release());
+    vi.unstubAllEnvs();
+  }
+});
+
+it('reports HTTP-only management exposure alongside disabled protocols', async () => {
+  const management = { https: false, http: true, ssh: false, ping: false, snmp: false };
+  fetchMock.mockResolvedValueOnce(Response.json({ content: { arrTenants: tenants } }))
+    .mockResolvedValueOnce(Response.json({ content: { accessCode: 'fixture-code' } }))
+    .mockResolvedValueOnce(Response.json({ status: { info: [{ message: 'fixture-bearer' }] } }))
+    .mockResolvedValueOnce(Response.json({ administration: {} }))
+    .mockResolvedValueOnce(Response.json({ interfaces: [{ ipv4: { name: 'X0', management } }] }));
+  expect(await output('get_management_exposure', { serial_number: 'ABC123' })).toEqual({
+    global: {}, interfaces: [{ name: 'X0', management }],
+  });
+});
 
 it('returns only allowlisted tenant and service fields for list and get', async () => {
   const projected = {

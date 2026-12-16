@@ -97,7 +97,7 @@ function findEyJ(text: string, from: number, to: number): number {
 /**
  * Spans [start, end) of JWT-shaped tokens: three dot-separated segments of
  * [A-Za-z0-9_-]. The first holds an "eyJ" with at least 8 more characters
- * after it, the second has at least 8 characters, the third any length. The
+ * after it, the second has at least 3 characters (e30 for {}), the third any length. The
  * span runs from that "eyJ" to the end of the third segment. No word boundary
  * is required, so a token glued to other text, or to another token, is still
  * found.
@@ -129,7 +129,7 @@ function jwtSpans(text: string): number[] {
       // The segment [segStart, i) just ended.
       if (aStart >= 0) {
         const at = findEyJ(text, aStart, aEnd);
-        if (at >= 0 && aEnd - at >= 11 && bEnd - bStart >= 8) spans.push(at, i);
+        if (at >= 0 && aEnd - at >= 11 && bEnd - bStart >= 3) spans.push(at, i);
       }
       aStart = bStart;
       aEnd = bEnd;

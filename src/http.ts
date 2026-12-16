@@ -103,7 +103,7 @@ function hostnameOf(host: string): string | undefined {
   }
 }
 
-/** MCP_ALLOWED_HOSTS: comma-separated hostnames /mcp accepts (a port is ignored). Unset or empty turns the check off. */
+/** MCP_ALLOWED_HOSTS: comma-separated hostnames /mcp accepts (a port is ignored). */
 function parseAllowedHosts(raw: string | undefined): ReadonlySet<string> | null {
   const entries = (raw ?? '')
     .split(',')
@@ -218,7 +218,8 @@ export async function startHttpServer(): Promise<HttpServer> {
   if (!isGatewayMode) checkEnvCredentials();
   const port = parseInt(process.env.MCP_HTTP_PORT || '8080', 10);
   const host = resolveListenHost(s2sSecret);
-  const allowedHosts = parseAllowedHosts(process.env.MCP_ALLOWED_HOSTS);
+  const allowedHosts = parseAllowedHosts(process.env.MCP_ALLOWED_HOSTS)
+    ?? (isGatewayMode ? null : new Set(['localhost', '127.0.0.1', '[::1]']));
   setGatewayMode(isGatewayMode);
 
   const httpServer = createHttpServer(async (req, res) => {
@@ -261,6 +262,19 @@ export async function startHttpServer(): Promise<HttpServer> {
     if (!hostAllowed(req, allowedHosts)) {
       sendJson(res, 403, { error: 'Forbidden: Host header is not in MCP_ALLOWED_HOSTS.' });
       return;
+    }
+
+    if (!isGatewayMode && req.headers.origin !== undefined) {
+      let hostname: string | undefined;
+      try {
+        hostname = new URL(req.headers.origin).hostname.toLowerCase();
+      } catch {
+        // Malformed and opaque origins are forbidden.
+      }
+      if (!hostname || !allowedHosts?.has(hostname)) {
+        sendJson(res, 403, { error: 'Forbidden: Origin is not allowed.' });
+        return;
+      }
     }
 
     // S2S guard runs before anything else touches the request: a forged

@@ -143,6 +143,28 @@ function mcpHeaders(extra?: Record<string, string>): Record<string, string> {
   };
 }
 
+const gatewayHeaders = (extra: Record<string, string> = {}) =>
+  mcpHeaders({
+    'x-gateway-s2s': mintS2sHeader(S2S_SECRET),
+    'x-sonicwall-api-key': HEADER_API_KEY,
+    ...extra,
+  });
+
+function configureStandalone() {
+  delete process.env.CONDUIT_S2S_SECRET;
+  process.env.AUTH_MODE = 'env';
+  process.env.NODE_ENV = 'development';
+  process.env.MCP_ALLOW_INSECURE_DEV = '1';
+  process.env.SONICWALL_MSW_API_KEY = ENV_API_KEY;
+}
+
+async function modeHeaders(mode: 'gateway' | 'env', port: number) {
+  if (mode === 'gateway') return gatewayHeaders();
+  const health = await sendHttp({ port, method: 'GET', path: '/health' });
+  expect(JSON.parse(health.body).mode).toBe('standalone');
+  return mcpHeaders();
+}
+
 const tenantCall = JSON.stringify({
   jsonrpc: '2.0',
   id: 1,
@@ -188,6 +210,7 @@ beforeEach(() => {
   delete process.env.AUTH_MODE;
   process.env.NODE_ENV = 'test';
   delete process.env.SONICWALL_MSW_API_KEY;
+  delete process.env.SONICWALL_NSM_HOST;
   delete process.env.MCP_TRANSPORT;
   delete process.env.MCP_ALLOWED_HOSTS;
 });
@@ -417,13 +440,6 @@ describe('HTTP startup', () => {
 
 describe('HTTP /mcp authentication', () => {
   const fetchMock = vi.fn();
-  const gatewayHeaders = (extra: Record<string, string> = {}) =>
-    mcpHeaders({
-      'x-gateway-s2s': mintS2sHeader(S2S_SECRET),
-      'x-sonicwall-api-key': HEADER_API_KEY,
-      ...extra,
-    });
-
   beforeEach(() => {
     process.env.CONDUIT_S2S_SECRET = S2S_SECRET;
     process.env.AUTH_MODE = 'gateway';
@@ -561,14 +577,15 @@ describe('HTTP /mcp authentication', () => {
   it.each(['gateway', 'env'] as const)(
     'AUTH_MODE=%s: aborts the SonicWall fetch when the client disconnects',
     async (mode) => {
-      process.env.AUTH_MODE = mode;
+      if (mode === 'env') configureStandalone();
       let upstream: AbortSignal | undefined;
       fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
         upstream = init.signal ?? undefined;
         return new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(init.signal?.reason)));
       });
       const server = await listen();
-      const req = httpRequest({ hostname: '127.0.0.1', port: server.port, method: 'POST', path: '/mcp', headers: gatewayHeaders() });
+      const headers = await modeHeaders(mode, server.port);
+      const req = httpRequest({ hostname: '127.0.0.1', port: server.port, method: 'POST', path: '/mcp', headers });
       req.on('error', () => undefined);
       req.end(tenantCall);
       await vi.waitFor(() => expect(upstream).toBeDefined());
@@ -683,11 +700,15 @@ describe('HTTP /mcp default (unset AUTH_MODE) is gateway', () => {
 });
 
 describe('HTTP /mcp env mode', () => {
+  beforeEach(configureStandalone);
+
+  it('rejects a non-loopback Host by default', async () => {
+    const { port } = await listen();
+    const response = await sendRaw(port, 'POST /mcp HTTP/1.1\r\nHost: evil.example\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+    expect(response).toMatch(/^HTTP\/1\.1 403/);
+  });
+
   it('uses env credentials in loopback development', async () => {
-    process.env.AUTH_MODE = 'env';
-    process.env.NODE_ENV = 'development';
-    process.env.MCP_ALLOW_INSECURE_DEV = '1';
-    process.env.SONICWALL_MSW_API_KEY = ENV_API_KEY;
     const fetchMock = vi.fn(async () => jsonResponse({ content: { arrTenants: [] } }));
     vi.stubGlobal('fetch', fetchMock);
     const server = await listen();
@@ -773,18 +794,18 @@ describe('request handler failures', () => {
   it.each(['gateway', 'env'] as const)(
     'AUTH_MODE=%s: a throw inside the MCP handler becomes a JSON-RPC 500, logs only the error type, and the server keeps serving',
     async (mode) => {
-      process.env.CONDUIT_S2S_SECRET = S2S_SECRET;
-      process.env.AUTH_MODE = mode;
-      process.env.SONICWALL_MSW_API_KEY = ENV_API_KEY;
+      if (mode === 'env') configureStandalone();
+      else {
+        process.env.CONDUIT_S2S_SECRET = S2S_SECRET;
+        process.env.AUTH_MODE = 'gateway';
+        process.env.SONICWALL_MSW_API_KEY = ENV_API_KEY;
+      }
       const spy = vi
         .spyOn(StreamableHTTPServerTransport.prototype, 'handleRequest')
         .mockRejectedValueOnce(new Error(`boom ${HEADER_API_KEY}`));
       const logs = captureStderr();
       const server = await listen();
-      const headers = mcpHeaders({
-        'x-gateway-s2s': mintS2sHeader(S2S_SECRET),
-        'x-sonicwall-api-key': HEADER_API_KEY,
-      });
+      const headers = await modeHeaders(mode, server.port);
 
       const failed = await sendHttp({ port: server.port, method: 'POST', path: '/mcp', headers, body: listCall });
       expect(failed.status).toBe(500);
@@ -807,9 +828,8 @@ describe('socket-free gateway route checks', () => {
     if (options.envHost === undefined) {
       process.env.CONDUIT_S2S_SECRET = S2S_SECRET;
     } else {
-      process.env.AUTH_MODE = 'env';
-      process.env.NODE_ENV = 'development';
-      process.env.MCP_ALLOW_INSECURE_DEV = '1';
+      configureStandalone();
+      headers = { host: '127.0.0.1', ...headers };
       process.env.SONICWALL_NSM_HOST = options.envHost;
     }
     process.env.SONICWALL_MSW_API_KEY = ENV_API_KEY;
@@ -835,6 +855,36 @@ describe('socket-free gateway route checks', () => {
     expect(fetchMock).toHaveBeenCalledTimes(options.allowedHost ? 1 : 0);
     return { status: response.writeHead.mock.calls[0][0], body: String(response.end.mock.calls[0][0]) };
   }
+
+  it('rejects a standalone Host outside the default allowlist before fetch', async () => {
+    const response = await request('/mcp', { host: 'evil.example' }, { envHost: client.DEFAULT_NSM_HOST });
+    expect(response.status).toBe(403);
+    expect(response.body).toContain('MCP_ALLOWED_HOSTS');
+  });
+
+  it.each(['https://evil.example', 'null', 'malformed', ''])('rejects standalone Origin %s before fetch', async (origin) => {
+    const response = await request('/mcp', { origin }, { envHost: client.DEFAULT_NSM_HOST });
+    expect(response.status).toBe(403);
+    expect(JSON.parse(response.body)).toEqual({ error: 'Forbidden: Origin is not allowed.' });
+  });
+
+  it.each([
+    { host: '127.0.0.1', origin: undefined },
+    { host: '[::1]:8080', origin: 'http://localhost' },
+    { host: 'localhost', origin: 'http://[::1]:8080' },
+    { host: 'sidecar.internal', origin: 'https://sidecar.internal:8080', allowed: 'sidecar.internal' },
+  ])('accepts standalone Host $host and Origin $origin', async ({ host, origin, allowed }) => {
+    if (allowed) process.env.MCP_ALLOWED_HOSTS = allowed;
+    const response = await request('/mcp', { host, origin }, {
+      envHost: client.DEFAULT_NSM_HOST, allowedHost: client.DEFAULT_NSM_HOST,
+    });
+    expect(response.status).toBe(200);
+  });
+
+  it('still requires S2S for a gateway request with an Origin', async () => {
+    const response = await request('/mcp', { origin: 'https://evil.example' });
+    expect(response.status).toBe(401);
+  });
 
   it('returns 401 for a missing signature and for missing gateway credentials', async () => {
     const unsigned = await request('/mcp', { 'x-sonicwall-api-key': HEADER_API_KEY });

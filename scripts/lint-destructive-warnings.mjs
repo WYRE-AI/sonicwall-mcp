@@ -47,6 +47,26 @@ function* walk(dir) {
   }
 }
 
+// Keep unmatched opening braces on a stack so each name belongs to its
+// innermost object. Ignore braces inside comments and quoted text.
+function* toolObjects(src) {
+  const tokens = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|[{}]|name:\s*['"]([a-zA-Z0-9_]+)['"]/g;
+  const stack = [];
+  for (const match of src.matchAll(tokens)) {
+    if (match[0] === '{') {
+      stack.push({ start: match.index, names: [] });
+    } else if (match[0] === '}') {
+      const object = stack.pop();
+      if (!object) continue;
+      for (const name of object.names) {
+        yield { match: name, definition: src.slice(object.start, match.index + 1) };
+      }
+    } else if (match[1]) {
+      stack.at(-1)?.names.push(match);
+    }
+  }
+}
+
 const roots = process.argv.slice(2);
 if (roots.length === 0) roots.push('.');
 
@@ -55,18 +75,15 @@ let violations = 0;
 for (const root of roots) {
   for (const file of walk(resolve(root))) {
     const src = readFileSync(file, 'utf8');
-    const nameRegex = /name:\s*['"]([a-zA-Z0-9_]+)['"]/g;
-    let match;
-    while ((match = nameRegex.exec(src)) !== null) {
+    for (const { match, definition } of toolObjects(src)) {
       const toolName = match[1];
       const lower = toolName.toLowerCase();
 
       if (SKIP_PATTERNS.some(p => p.test(lower))) continue;
       if (!DESTRUCTIVE_VERBS.some(v => lower.includes(v))) continue;
 
-      const window = src.slice(match.index, match.index + 1200);
-      const hasWarningPrefix = /⚠\s*(DESTRUCTIVE|HIGH-IMPACT)/.test(window);
-      const hasDestructiveHint = /destructiveHint\s*:\s*true/.test(window);
+      const hasWarningPrefix = /⚠\s*(DESTRUCTIVE|HIGH-IMPACT)/.test(definition);
+      const hasDestructiveHint = /destructiveHint\s*:\s*true/.test(definition);
 
       if (!hasWarningPrefix || !hasDestructiveHint) {
         violations++;
