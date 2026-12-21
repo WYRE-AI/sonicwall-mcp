@@ -98,8 +98,14 @@ function topLevelProps(objectText) {
 // Literal text of a string or template literal value, or undefined.
 function literalText(value) {
   if (value === undefined) return undefined;
+  value = stripLeadingComments(value);
   const m = value.match(/^(["'`])((?:\\[\s\S]|[^\\])*?)\1/);
   return m ? m[2] : undefined;
+}
+
+// Drop leading whitespace and // or /* */ comments from a property value.
+function stripLeadingComments(value) {
+  return value.replace(/^(?:\s+|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)+/, '');
 }
 
 const roots = process.argv.slice(2);
@@ -121,9 +127,9 @@ for (const root of roots) {
       const props = topLevelProps(definition);
       const description = literalText(props.get('description'));
       const hasWarningPrefix = description !== undefined && /^\s*⚠\s*(DESTRUCTIVE|HIGH-IMPACT)/.test(description);
-      const annotations = props.get('annotations');
-      const hint = annotations && annotations.startsWith('{') && annotations.endsWith('}')
-        ? topLevelProps(annotations).get('destructiveHint')
+      const annotations = stripLeadingComments(props.get('annotations') ?? '');
+      const hint = annotations.startsWith('{') && annotations.endsWith('}')
+        ? stripLeadingComments(topLevelProps(annotations).get('destructiveHint') ?? '')
         : undefined;
       const hasDestructiveHint = hint !== undefined && /^true\b/.test(hint);
 

@@ -51,3 +51,10 @@ it('does not accept annotations.destructiveHint from a nested object', () => {
   expect(() => lint(`const tool = { name: 'delete_bad', description: '⚠ HIGH-IMPACT Deletes',
     meta: { annotations: { destructiveHint: true } } };`)).toThrow(fails);
 });
+
+it('skips leading comments before description, annotations and destructiveHint', () => {
+  expect(() => lint(`const tool = { name: 'delete_good',
+    description: /* warning */ '⚠ DESTRUCTIVE',
+    annotations: /* MCP hints */ { destructiveHint: // flagged
+      true } };`)).not.toThrow();
+});
