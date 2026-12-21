@@ -4,3 +4,7 @@
 5c8d8c1ef3bcadefe9182103765cec6bde2505f7:src/redact.ts:private-key:26
 5c8d8c1ef3bcadefe9182103765cec6bde2505f7:src/__tests__/redact-fields.test.ts:private-key:18
 5c8d8c1ef3bcadefe9182103765cec6bde2505f7:src/__tests__/redact-fields.test.ts:private-key:21
+# Fake JWT test fixture with empty claims committed in 10a75fc. History is never
+# rewritten, so this exact finding is ignored by fingerprint; the later commit
+# builds the fixture from parts and carries no literal JWT.
+10a75fc70b47b9db52e675125864cbba782b3c8a:src/__tests__/redos.test.ts:generic-api-key:87
