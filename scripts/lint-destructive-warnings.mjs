@@ -67,6 +67,41 @@ function* toolObjects(src) {
   }
 }
 
+// Split an object literal (including its outer braces) into its own top-level
+// properties. Nested objects, arrays, strings and comments are skipped, so a
+// property of a nested or neighbouring object is never attributed here.
+function topLevelProps(objectText) {
+  const props = new Map();
+  const inner = objectText.slice(1, -1);
+  const parts = [];
+  let depth = 0;
+  let last = 0;
+  const tokens = /\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`|[{[(]|[}\])]|,/g;
+  for (const t of inner.matchAll(tokens)) {
+    const c = t[0];
+    if (c === '{' || c === '[' || c === '(') depth++;
+    else if (c === '}' || c === ']' || c === ')') depth--;
+    else if (c === ',' && depth === 0) {
+      parts.push(inner.slice(last, t.index));
+      last = t.index + 1;
+    }
+  }
+  parts.push(inner.slice(last));
+  for (const part of parts) {
+    const m = part.match(/^\s*(?:\/\/[^\r\n]*\s*|\/\*[\s\S]*?\*\/\s*)*(?:([A-Za-z_$][\w$]*)|(['"])([^'"]*)\2)\s*:\s*([\s\S]*)$/);
+    if (!m) continue;
+    props.set(m[1] ?? m[3], m[4].trim());
+  }
+  return props;
+}
+
+// Literal text of a string or template literal value, or undefined.
+function literalText(value) {
+  if (value === undefined) return undefined;
+  const m = value.match(/^(["'`])((?:\\[\s\S]|[^\\])*?)\1/);
+  return m ? m[2] : undefined;
+}
+
 const roots = process.argv.slice(2);
 if (roots.length === 0) roots.push('.');
 
@@ -82,8 +117,15 @@ for (const root of roots) {
       if (SKIP_PATTERNS.some(p => p.test(lower))) continue;
       if (!DESTRUCTIVE_VERBS.some(v => lower.includes(v))) continue;
 
-      const hasWarningPrefix = /⚠\s*(DESTRUCTIVE|HIGH-IMPACT)/.test(definition);
-      const hasDestructiveHint = /destructiveHint\s*:\s*true/.test(definition);
+      // Check the tool's own description prefix and its own annotations.destructiveHint.
+      const props = topLevelProps(definition);
+      const description = literalText(props.get('description'));
+      const hasWarningPrefix = description !== undefined && /^\s*⚠\s*(DESTRUCTIVE|HIGH-IMPACT)/.test(description);
+      const annotations = props.get('annotations');
+      const hint = annotations && annotations.startsWith('{') && annotations.endsWith('}')
+        ? topLevelProps(annotations).get('destructiveHint')
+        : undefined;
+      const hasDestructiveHint = hint !== undefined && /^true\b/.test(hint);
 
       if (!hasWarningPrefix || !hasDestructiveHint) {
         violations++;

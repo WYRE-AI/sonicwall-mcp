@@ -18,14 +18,36 @@ function lint(source: string) {
   }
 }
 
+const fails = expect.objectContaining({ status: 1 });
+
 it('does not borrow safeguards from a compliant neighbour', () => {
   expect(() => lint(`const tools = [
     { name: 'delete_bad', title: '{' /* { */ },
     { name: 'delete_good', ${safeguards} },
-  ];`)).toThrow(expect.objectContaining({ status: 1 }));
+  ];`)).toThrow(fails);
 });
 
 it('finds safeguards beyond 1200 characters in the same object', () => {
   expect(() => lint(`const tool = { name: 'delete_good', title: \`}${'x'.repeat(1300)}\`, // }
     ${safeguards} };`)).not.toThrow();
+});
+
+it('accepts a tool whose own description and annotations carry the safeguards', () => {
+  expect(() => lint(`const tool = { name: 'delete_good', title: 'Remove', description: "⚠ DESTRUCTIVE, removes it",
+    annotations: { readOnlyHint: false, destructiveHint: true } };`)).not.toThrow();
+});
+
+it('does not accept a warning in title or destructiveHint outside annotations', () => {
+  expect(() => lint(`const tool = { name: 'delete_bad', title: '⚠ DESTRUCTIVE', description: 'Deletes a device',
+    destructiveHint: true, annotations: { destructiveHint: false } };`)).toThrow(fails);
+});
+
+it('requires the warning at the start of the description', () => {
+  expect(() => lint(`const tool = { name: 'delete_bad', description: 'Deletes a device ⚠ DESTRUCTIVE',
+    annotations: { destructiveHint: true } };`)).toThrow(fails);
+});
+
+it('does not accept annotations.destructiveHint from a nested object', () => {
+  expect(() => lint(`const tool = { name: 'delete_bad', description: '⚠ HIGH-IMPACT Deletes',
+    meta: { annotations: { destructiveHint: true } } };`)).toThrow(fails);
 });
