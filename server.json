@@ -39,14 +39,16 @@
           "description": "Transport mode. Registry installs use stdio.",
           "isRequired": true,
           "default": "stdio",
-          "format": "string"
+          "format": "string",
+          "value": "stdio"
         },
         {
           "name": "AUTH_MODE",
           "description": "Registry installs use env credentials. HTTP gateway mode uses request headers.",
           "isRequired": true,
           "default": "env",
-          "format": "string"
+          "format": "string",
+          "value": "env"
         },
         {
           "name": "LOG_LEVEL",
